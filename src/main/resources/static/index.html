@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <title>Gestão de Ordens de Serviço</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+
+    <!-- simples CSS local -->
+    <link rel="stylesheet" href="/css/style.css">
+
+    <!-- jQuery CDN -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+</head>
+<body>
+<div class="container">
+    <h1>Gestão de Ordens de Serviço</h1>
+
+    <section class="form-section">
+        <h2>Nova Ordem</h2>
+        <input id="titulo" placeholder="Título" />
+        <textarea id="descricao" placeholder="Descrição"></textarea>
+        <select id="status">
+            <option value="aberta">aberta</option>
+            <option value="em andamento">em andamento</option>
+            <option value="concluida">concluída</option>
+        </select>
+        <button id="btnAdicionar">Adicionar</button>
+    </section>
+
+    <section class="list-section">
+        <h2>Ordens</h2>
+        <table id="table-ordens">
+            <thead>
+            <tr><th>ID</th><th>Título</th><th>Descrição</th><th>Status</th><th>Ações</th></tr>
+            </thead>
+            <tbody id="lista-ordens"></tbody>
+        </table>
+    </section>
+</div>
+
+<!-- MODAL DE EDIÇÃO -->
+<div id="editModal" class="modal">
+    <div class="modal-content">
+        <h2>Editar Ordem</h2>
+
+        <input id="editTitulo" placeholder="Título" />
+        <textarea id="editDescricao" placeholder="Descrição"></textarea>
+
+        <select id="editStatus">
+            <option value="aberta">aberta</option>
+            <option value="em andamento">em andamento</option>
+            <option value="concluida">concluída</option>
+        </select>
+
+        <button id="btnSalvarEdicao">Salvar</button>
+        <button id="btnCancelarEdicao">Cancelar</button>
+    </div>
+</div>
+
+<script>
+    const API = "/ordens";
+
+    // Carrega ordens e renderiza na tabela
+    function carregarOrdens() {
+      $.get(API, function(dados) {
+        const $tbody = $("#lista-ordens");
+        $tbody.empty();
+        if (!dados || dados.length === 0) {
+          $tbody.append("<tr><td colspan='5' class='empty'>Nenhuma ordem encontrada</td></tr>");
+          return;
+        }
+        dados.forEach(ordem => {
+          const row =
+            `<tr data-id="${ordem.id}">
+              <td>${ordem.id}</td>
+              <td class="titulo">${escapeHtml(ordem.titulo || '')}</td>
+              <td class="descricao">${escapeHtml(ordem.descricao || '')}</td>
+              <td class="status">${escapeHtml(ordem.status || '')}</td>
+              <td class="acoes">
+                <button class="btn-editar">Editar</button>
+                <button class="btn-deletar">Excluir</button>
+              </td>
+            </tr>`;
+          $tbody.append(row);
+        });
+      }).fail(function(err){
+        alert("Erro ao carregar ordens. Veja o console.");
+        console.error(err);
+      });
+    }
+
+    // Adicionar nova ordem
+    $("#btnAdicionar").click(function() {
+      const ordem = {
+        titulo: $("#titulo").val().trim(),
+        descricao: $("#descricao").val().trim(),
+        status: $("#status").val()
+      };
+
+      if (!ordem.titulo) { alert("Título é obrigatório"); return; }
+
+      $.ajax({
+        url: API,
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify(ordem),
+        success: function() {
+          limparFormulario();
+          carregarOrdens();
+        },
+        error: function(err) {
+          alert("Erro ao criar ordem. Veja console.");
+          console.error(err);
+        }
+      });
+    });
+
+    // Delegation: editar / deletar
+    $("#lista-ordens").on("click", ".btn-deletar", function() {
+      const id = $(this).closest("tr").data("id");
+      if (!confirm("Excluir ordem #" + id + "?")) return;
+
+      $.ajax({
+        url: API + "/" + id,
+        method: "DELETE",
+        success: function() {
+          carregarOrdens();
+        },
+        error: function(err) {
+          alert("Erro ao deletar.");
+          console.error(err);
+        }
+      });
+    });
+
+   let editId = null;
+
+$("#lista-ordens").on("click", ".btn-editar", function () {
+  const $tr = $(this).closest("tr");
+
+  editId = $tr.data("id");
+
+  $("#editTitulo").val($tr.find(".titulo").text());
+  $("#editDescricao").val($tr.find(".descricao").text());
+  $("#editStatus").val($tr.find(".status").text());
+
+  $("#editModal").css("display", "flex");
+});
+
+// cancelar
+$("#btnCancelarEdicao").click(function () {
+  $("#editModal").hide();
+});
+
+    // Salvar edição
+$("#btnSalvarEdicao").click(function () {
+  if (!editId) {
+    alert("ID inválido. Reabra o modal e tente novamente.");
+    return;
+  }
+
+  const payload = {
+    titulo: $("#editTitulo").val().trim(),
+    descricao: $("#editDescricao").val().trim(),
+    status: $("#editStatus").val()
+  };
+
+  $.ajax({
+    url: API + "/" + editId,
+    method: "PUT",
+    contentType: "application/json",
+    data: JSON.stringify(payload),
+    success: function () {
+      // fecha modal e atualiza tabela
+      $("#editModal").hide();
+      editId = null;
+      carregarOrdens();
+    },
+    error: function (xhr, status, err) {
+      alert("Erro ao atualizar. Verifique o console (Network) para detalhes.");
+      console.error("PUT /ordens/" + editId, status, err, xhr.responseText);
+    }
+  });
+});
+
+
+    function limparFormulario(){
+      $("#titulo").val("");
+      $("#descricao").val("");
+      $("#status").val("aberta");
+    }
+
+    // Protege contra XSS simples ao renderizar texto
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // inicializa página
+    $(function(){
+      carregarOrdens();
+    });
+</script>
+</body>
+</html>
